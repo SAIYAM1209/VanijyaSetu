@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+section[id] {
+  scroll-margin-top: 5rem;
+}
+
+/* Custom styles */
+.sidebar { transition: all 0.3s ease; }
+.sidebar.collapsed { transform: translateX(-100%); }
+.main-content { transition: all 0.3s ease; }
+.main-content.expanded { margin-left: 0; }
+
+/* FIX: Added dark purple login gradient */
+.login-gradient { 
+  background: linear-gradient(135deg, #4F46E5 0%, #9333EA 100%); 
+}
+
+/* Animation classes */
+.fade-in { animation: fadeIn 0.5s ease-in; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Hover effects */
+.feature-card { transition: all 0.3s ease; }
+.feature-card:hover { transform: translateY(-8px); box-shadow: 0 20px 40px rgba(0,0,0,0.1); }
+
+.metric-card { transition: all 0.3s ease; }
+.metric-card:hover { transform: translateY(-4px); box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+
+.testimonial-card { transition: all 0.3s ease; }
+.testimonial-card:hover { transform: translateY(-8px); box-shadow: 0 20px 40px rgba(0,0,0,0.12); }
+
+/* Status badges */
+.status-badge { font-size: 0.75rem; padding: 0.25rem 0.5rem; border-radius: 0.375rem; font-weight: 500; }
+.status-paid { background-color: #dcfce7; color: #166534; }
+.status-pending { background-color: #fef3c7; color: #92400e; }
+.status-overdue { background-color: #fee2e2; color: #991b1b; }
+.status-draft { background-color: #f3f4f6; color: #374151; }
+.status-present { background-color: #dcfce7; color: #166534; }
+.status-late { background-color: #fef3c7; color: #92400e; }
+.status-absent { background-color: #fee2e2; color: #991b1b; }
+.status-half-day { background-color: #e0f2fe; color: #0c4a6e; }
+.status-active { background-color: #dcfce7; color: #166534; }
+.status-inactive { background-color: #fee2e2; color: #991b1b; }
+.status-on-leave { background-color: #fef3c7; color: #92400e; }
+
+/* Stock status */
+.stock-low { background-color: #fee2e2; color: #991b1b; }
+.stock-medium { background-color: #fef3c7; color: #92400e; }
+.stock-high { background-color: #dcfce7; color: #166534; }
+
+/* QR Scanner */
+.qr-scanner { border: 3px dashed #6366f1; border-radius: 1rem; padding: 2rem; text-align: center; }
+.scanning { animation: pulse 2s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* Modal styles */
+.modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.5); }
+.modal.show { display: flex; align-items: center; justify-content: center; }
+.modal-content { background: white; border-radius: 1rem; padding: 2rem; max-width: 90%; max-height: 90%; overflow-y: auto; }
+
+/* Navigation */
+.nav-link { position: relative; }
+.nav-link::after { content: ''; position: absolute; bottom: -4px; left: 0; width: 0; height: 2px; background: #6366f1; transition: width 0.3s ease; }
+.nav-link:hover::after { width: 100%; }
+
+/* Hero background */
+.vanta-canvas { position: absolute !important; top: 0; left: 0; z-index: -1; }
+.hero-gradient { background: linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%); }
+
+/* Stats counter */
+.stats-counter { font-size: 2.5rem; font-weight: 700; color: #6366f1; }
+
+/* Notification badge */
+.notification-badge { animation: pulse 2s infinite; }
+
+/* Activity timeline */
+.activity-item { transition: all 0.3s ease; }
+.activity-item:hover { transform: translateX(4px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+
+/* Company info */
+.company-info { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+.founder-card { transition: all 0.3s ease; }
+.founder-card:hover { transform: translateY(-4px); box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
+
+/* Legal pages */
+.legal-section { line-height: 1.8; }
+.legal-section h2 { color: #374151; margin-top: 2rem; margin-bottom: 1rem; }
+.legal-section h3 { color: #4b5563; margin-top: 1.5rem; margin-bottom: 0.75rem; }
+.legal-section p { margin-bottom: 1rem; }
+.legal-section ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+.legal-section li { margin-bottom: 0.5rem; }
