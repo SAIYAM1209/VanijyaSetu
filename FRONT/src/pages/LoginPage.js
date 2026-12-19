@@ -3,6 +3,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useNavigate, Link } from 'react-router-dom';
 
+const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+
 const LoginPage = () => {
   const { login, user } = useAuth();
   const { refetchData, addActivity } = useData();
@@ -57,7 +59,7 @@ const LoginPage = () => {
 
   // Fetch organizations from PostgreSQL database on mount
   useEffect(() => {
-    fetch('http://localhost:3001/api/organizations')
+    fetch(`${BASE_URL}/api/organizations`)
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data) && data.length > 0) {
@@ -292,7 +294,7 @@ const LoginPage = () => {
     setLoginLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3001/api/login', {
+      const response = await fetch(`${BASE_URL}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const DataContext = createContext();
-const API_URL = 'http://localhost:3001/api'; // Your backend server
+const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+const API_URL = `${BASE_URL}/api`;
 
 export const useData = () => {
   const context = useContext(DataContext);
