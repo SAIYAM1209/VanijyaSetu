@@ -3,22 +3,16 @@ const { Pool } = require('pg');
 const cors = require('cors');
 
 const app = express();
-const port = 3001;
+const port = process.env.PORT || 3001;
 
 // --- Middleware ---
-app.use(cors({
-  origin: 'http://localhost:3000'
-}));
+app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:3000' }));
 app.use(express.json());
 
 // --- Database Connection ---
-const pool = new Pool({
-  user: 'postgres',
-  host: 'localhost',
-  database: 'invo',
-  password: 'SAIYAM',
-  port: 5432,
-});
+const pool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  : new Pool({ user: 'postgres', host: 'localhost', database: 'invo', password: 'SAIYAM', port: 5432 });
 
 // Test DB connection
 pool.connect((err, client, release) => {
