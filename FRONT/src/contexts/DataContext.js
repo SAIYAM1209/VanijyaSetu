@@ -894,7 +894,7 @@ export const DataProvider = ({ children }) => {
     const orgId = getActiveOrgId() || 1;
     setActivities([]);
     try {
-      localStorage.removeItem(`invoicify_activities_org_${orgId}`);
+      localStorage.setItem(`invoicify_activities_org_${orgId}`, JSON.stringify([]));
     } catch (err) {
       console.error('Failed to clear activities:', err);
     }
