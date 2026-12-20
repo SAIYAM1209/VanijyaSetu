@@ -25,13 +25,13 @@ const LoginPage = () => {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
   
-  // Forgot password modal state
+  // Forgot password modal state (2-step Email OTP flow)
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [resetStep, setResetStep] = useState(1); // 1: enter email, 2: enter OTP + new password
+  const [resetLoading, setResetLoading] = useState(false);
   const [resetForm, setResetForm] = useState({
-    name: '',
     email: '',
-    phone: '',
-    loginId: '',
+    otp: '',
     newPassword: '',
     confirmPassword: ''
   });
@@ -356,43 +356,118 @@ const LoginPage = () => {
     }
   };
 
-  const handleResetPassword = (e) => {
-    e.preventDefault();
-    const { name, email, phone, loginId, newPassword, confirmPassword } = resetForm;
-    
-    if (!name || !email || !phone || !loginId || !newPassword || !confirmPassword) {
-      setResetError('All fields are required.');
-      return;
-    }
-    
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const openForgotPasswordModal = () => {
+    setResetStep(1);
+    setResetForm({ email: '', otp: '', newPassword: '', confirmPassword: '' });
+    setResetError('');
+    setResetSuccess('');
+    setShowForgotPassword(true);
+  };
+
+  const closeForgotPasswordModal = () => {
+    setShowForgotPassword(false);
+    setResetStep(1);
+    setResetForm({ email: '', otp: '', newPassword: '', confirmPassword: '' });
+    setResetError('');
+    setResetSuccess('');
+  };
+
+  const handleRequestResetOtp = async (e) => {
+    e?.preventDefault();
+    const cleanEmail = resetForm.email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setResetError('Please enter a valid email address.');
       return;
     }
-    
-    if (!/^\d{10}$/.test(phone.replace(/\D/g, ''))) {
-      setResetError('Phone must be a valid 10-digit number.');
+
+    setResetLoading(true);
+    setResetError('');
+    setResetSuccess('');
+
+    try {
+      const response = await fetch(`${BASE_URL}/api/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          organizationId: parseInt(selectedOrgId || '1', 10)
+        })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setResetError(data.error || 'Unable to send reset OTP.');
+        return;
+      }
+
+      setResetSuccess(data.message || `Verification OTP sent to ${cleanEmail}. Check your inbox.`);
+      setResetStep(2);
+    } catch (err) {
+      console.error('Forgot password error:', err);
+      setResetError('Cannot connect to server. Please try again in a moment.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    const { email, otp, newPassword, confirmPassword } = resetForm;
+
+    if (!otp.trim() || !newPassword || !confirmPassword) {
+      setResetError('Please enter the 6-digit OTP and your new password.');
       return;
     }
-    
+
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setResetError('OTP must be a 6-digit number.');
+      return;
+    }
+
     if (newPassword.length < 6) {
       setResetError('New password must be at least 6 characters.');
       return;
     }
-    
+
     if (newPassword !== confirmPassword) {
       setResetError('Passwords do not match.');
       return;
     }
-    
-    setResetSuccess('Password updated successfully!');
+
+    setResetLoading(true);
     setResetError('');
-    
-    setTimeout(() => {
-      setShowForgotPassword(false);
-      setResetForm({ name: '', email: '', phone: '', loginId: '', newPassword: '', confirmPassword: '' });
-      setResetSuccess('');
-    }, 2000);
+    setResetSuccess('');
+
+    try {
+      const response = await fetch(`${BASE_URL}/api/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim(),
+          otp: otp.trim(),
+          newPassword,
+          organizationId: parseInt(selectedOrgId || '1', 10)
+        })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setResetError(data.error || 'Failed to reset password.');
+        return;
+      }
+
+      setResetSuccess(data.message || 'Password updated successfully!');
+      setPassword('');
+
+      setTimeout(() => {
+        closeForgotPasswordModal();
+      }, 2000);
+    } catch (err) {
+      console.error('Reset password error:', err);
+      setResetError('Cannot connect to server. Please try again.');
+    } finally {
+      setResetLoading(false);
+    }
   };
 
   const handleFreeTrial = (e) => {
@@ -868,7 +943,7 @@ const LoginPage = () => {
                 <button
                   type="button"
                   className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer"
-                  onClick={() => setShowForgotPassword(true)}
+                  onClick={openForgotPasswordModal}
                 >
                   Forgot password?
                 </button>
@@ -909,20 +984,25 @@ const LoginPage = () => {
         )}
       </div>
 
-      {/* Forgot Password Modal */}
+      {/* Forgot Password Modal (Email OTP Reset) */}
       {showForgotPassword && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
-            onClick={() => setShowForgotPassword(false)}
+            onClick={closeForgotPasswordModal}
           />
           <div className="relative w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border border-gray-200 max-h-[90vh] overflow-y-auto z-10">
-            <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-100">
-              <h2 className="text-xl font-bold text-gray-900">Reset Password</h2>
+            <div className="flex items-center justify-between mb-5 pb-4 border-b border-gray-100">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">Reset Password</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {manualOrgName.trim() || currentOrg?.name || 'Organization'} • Step {resetStep} of 2
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowForgotPassword(false)}
-                className="text-gray-400 hover:text-gray-600 text-2xl p-1 rounded-lg hover:bg-gray-100 transition-colors"
+                onClick={closeForgotPasswordModal}
+                className="text-gray-400 hover:text-gray-600 text-2xl p-1 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
               >
                 ×
               </button>
@@ -941,81 +1021,96 @@ const LoginPage = () => {
               </div>
             )}
 
-            <form onSubmit={handleResetPassword} className="space-y-3.5">
-              <div className="relative">
-                <i className="fas fa-user absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="text"
-                  placeholder="Full Name *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.name}
-                  onChange={(e) => setResetForm({ ...resetForm, name: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="relative">
-                <i className="fas fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="email"
-                  placeholder="Email Address *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.email}
-                  onChange={(e) => setResetForm({ ...resetForm, email: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="relative">
-                <i className="fas fa-phone absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="tel"
-                  placeholder="Phone Number *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.phone}
-                  onChange={(e) => setResetForm({ ...resetForm, phone: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="relative">
-                <i className="fas fa-id-badge absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="text"
-                  placeholder="Login ID *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.loginId}
-                  onChange={(e) => setResetForm({ ...resetForm, loginId: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="relative">
-                <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="password"
-                  placeholder="New Password *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.newPassword}
-                  onChange={(e) => setResetForm({ ...resetForm, newPassword: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="relative">
-                <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-                <input
-                  type="password"
-                  placeholder="Confirm New Password *"
-                  className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
-                  value={resetForm.confirmPassword}
-                  onChange={(e) => setResetForm({ ...resetForm, confirmPassword: e.target.value })}
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl font-bold transition-all mt-2 shadow-md cursor-pointer"
-                disabled={!!resetSuccess}
-              >
-                {resetSuccess ? 'Reset Complete!' : 'Reset Password'}
-              </button>
-            </form>
+            {resetStep === 1 ? (
+              <form onSubmit={handleRequestResetOtp} className="space-y-4">
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Enter your registered email address. We will send a 6-digit verification code to reset your password.
+                </p>
+                <div className="relative">
+                  <i className="fas fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                  <input
+                    type="email"
+                    placeholder="Registered Email Address *"
+                    className="w-full pl-11 pr-4 py-3 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
+                    value={resetForm.email}
+                    onChange={(e) => setResetForm({ ...resetForm, email: e.target.value })}
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl font-bold transition-all shadow-md cursor-pointer disabled:opacity-60"
+                  disabled={resetLoading}
+                >
+                  {resetLoading ? 'Sending OTP...' : 'Send Reset OTP'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleResetPassword} className="space-y-3.5">
+                <div className="flex items-center justify-between text-xs bg-indigo-50 border border-indigo-100 rounded-xl px-3.5 py-2.5 text-indigo-800">
+                  <span className="truncate font-medium">{resetForm.email}</span>
+                  <button
+                    type="button"
+                    onClick={() => { setResetStep(1); setResetError(''); setResetSuccess(''); }}
+                    className="text-indigo-600 hover:underline font-bold ml-2 whitespace-nowrap cursor-pointer"
+                  >
+                    Change
+                  </button>
+                </div>
+                <div className="relative">
+                  <i className="fas fa-shield-alt absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Enter 6-Digit Email OTP *"
+                    className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900 tracking-widest font-mono"
+                    value={resetForm.otp}
+                    onChange={(e) => setResetForm({ ...resetForm, otp: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="relative">
+                  <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                  <input
+                    type="password"
+                    placeholder="New Password (min 6 chars) *"
+                    className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
+                    value={resetForm.newPassword}
+                    onChange={(e) => setResetForm({ ...resetForm, newPassword: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="relative">
+                  <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                  <input
+                    type="password"
+                    placeholder="Confirm New Password *"
+                    className="w-full pl-11 pr-4 py-2.5 bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 focus:border-indigo-600 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:outline-none text-sm text-gray-900"
+                    value={resetForm.confirmPassword}
+                    onChange={(e) => setResetForm({ ...resetForm, confirmPassword: e.target.value })}
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl font-bold transition-all mt-1 shadow-md cursor-pointer disabled:opacity-60"
+                  disabled={resetLoading || (resetSuccess && resetSuccess.includes('updated'))}
+                >
+                  {resetLoading ? 'Updating Password...' : 'Verify OTP & Reset Password'}
+                </button>
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRequestResetOtp}
+                    disabled={resetLoading}
+                    className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    Didn't get the code? Resend OTP
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
+const crypto = require('crypto');
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -110,6 +111,209 @@ app.post('/api/login', async (req, res) => {
   } catch (err) {
     console.error('Login error in /api/login:', err.message);
     res.status(500).json({ error: 'Server error during authentication' });
+  }
+});
+
+let resetColumnsEnsured = false;
+async function ensurePasswordResetColumns() {
+  if (resetColumnsEnsured) return;
+  await pool.query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS reset_otp VARCHAR(12),
+      ADD COLUMN IF NOT EXISTS reset_otp_expires TIMESTAMP
+  `);
+  resetColumnsEnsured = true;
+}
+
+async function sendResetOtpEmail({ toEmail, userName, orgName, otp }) {
+  const senderEmail = process.env.SENDER_EMAIL || process.env.BREVO_SENDER_EMAIL;
+  const senderName = process.env.SENDER_NAME || 'VanijyaSetu Security';
+  const subject = `VanijyaSetu Password Reset OTP: ${otp}`;
+  const htmlContent = `
+    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+      <h2 style="color: #4f46e5; margin-top: 0;">VanijyaSetu Password Reset</h2>
+      <p>Hello <strong>${userName || 'User'}</strong>,</p>
+      <p>We received a request to reset the password for your <strong>${orgName || 'VanijyaSetu'}</strong> account.</p>
+      <p style="margin: 20px 0; text-align: center;">
+        <span style="display: inline-block; font-size: 28px; font-weight: bold; letter-spacing: 6px; padding: 12px 24px; background: #eef2ff; color: #3730a3; border-radius: 8px;">${otp}</span>
+      </p>
+      <p>This verification code expires in <strong>15 minutes</strong>. If you did not request this, you can safely ignore this email.</p>
+    </div>
+  `;
+
+  if (process.env.BREVO_API_KEY) {
+    if (!senderEmail) {
+      throw new Error('SENDER_EMAIL environment variable is not set for Brevo.');
+    }
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'content-type': 'application/json',
+        'api-key': process.env.BREVO_API_KEY
+      },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email: toEmail, name: userName || toEmail }],
+        subject,
+        htmlContent
+      })
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`Brevo API error (${resp.status}): ${errBody}`);
+    }
+    return;
+  }
+
+  if (process.env.RESEND_API_KEY) {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`
+      },
+      body: JSON.stringify({
+        from: senderEmail ? `${senderName} <${senderEmail}>` : 'VanijyaSetu <onboarding@resend.dev>',
+        to: [toEmail],
+        subject,
+        html: htmlContent
+      })
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`Resend API error (${resp.status}): ${errBody}`);
+    }
+    return;
+  }
+
+  throw new Error('EMAIL_NOT_CONFIGURED');
+}
+
+// POST Forgot Password (Send 6-digit OTP to registered email)
+app.post('/api/forgot-password', async (req, res) => {
+  const { email, organizationId } = req.body;
+  const cleanEmail = (email || '').trim();
+
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  try {
+    await ensurePasswordResetColumns();
+
+    let query = `
+      SELECT u.id, u.name, u.email, u.username, o.name AS organization_name
+      FROM users u
+      JOIN organizations o ON u.organization_id = o.id
+      WHERE LOWER(u.email) = LOWER($1)
+    `;
+    const params = [cleanEmail];
+    if (organizationId) {
+      query += ' AND u.organization_id = $2';
+      params.push(parseInt(organizationId, 10));
+    }
+    query += ' LIMIT 1';
+
+    const { rows } = await pool.query(query, params);
+    if (rows.length === 0) {
+      return res.status(404).json({
+        error: 'No registered user found with this email in the selected organization.'
+      });
+    }
+
+    const userRow = rows[0];
+    const otp = crypto.randomInt(100000, 1000000).toString();
+
+    await pool.query(
+      `UPDATE users SET reset_otp = $1, reset_otp_expires = NOW() + INTERVAL '15 minutes' WHERE id = $2`,
+      [otp, userRow.id]
+    );
+
+    try {
+      await sendResetOtpEmail({
+        toEmail: userRow.email,
+        userName: userRow.name || userRow.username,
+        orgName: userRow.organization_name,
+        otp
+      });
+    } catch (mailErr) {
+      await pool.query(`UPDATE users SET reset_otp = NULL, reset_otp_expires = NULL WHERE id = $1`, [userRow.id]);
+      if (mailErr.message === 'EMAIL_NOT_CONFIGURED') {
+        return res.status(503).json({
+          error: 'Email service is not configured on the server yet (missing BREVO_API_KEY or RESEND_API_KEY).'
+        });
+      }
+      console.error('Email send error:', mailErr.message);
+      return res.status(502).json({ error: 'Failed to send reset email. Please check email service settings.' });
+    }
+
+    res.json({
+      success: true,
+      message: `A 6-digit verification code has been sent to ${userRow.email}.`
+    });
+  } catch (err) {
+    console.error('Error in /api/forgot-password:', err.message);
+    res.status(500).json({ error: 'Server error while processing password reset request.' });
+  }
+});
+
+// POST Reset Password (Verify OTP and update password in database)
+app.post('/api/reset-password', async (req, res) => {
+  const { email, otp, newPassword, organizationId } = req.body;
+  const cleanEmail = (email || '').trim();
+  const cleanOtp = (otp || '').trim();
+
+  if (!cleanEmail || !cleanOtp || !newPassword) {
+    return res.status(400).json({ error: 'Email, OTP code, and new password are required.' });
+  }
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    return res.status(400).json({ error: 'Please enter the 6-digit OTP sent to your email.' });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+
+  try {
+    await ensurePasswordResetColumns();
+
+    let query = `
+      SELECT id, reset_otp, reset_otp_expires
+      FROM users
+      WHERE LOWER(email) = LOWER($1)
+    `;
+    const params = [cleanEmail];
+    if (organizationId) {
+      query += ' AND organization_id = $2';
+      params.push(parseInt(organizationId, 10));
+    }
+    query += ' LIMIT 1';
+
+    const { rows } = await pool.query(query, params);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'No matching account found for this email.' });
+    }
+
+    const userRow = rows[0];
+    if (!userRow.reset_otp || userRow.reset_otp !== cleanOtp) {
+      return res.status(400).json({ error: 'Invalid OTP code. Please check your email and try again.' });
+    }
+    if (!userRow.reset_otp_expires || new Date(userRow.reset_otp_expires) <= new Date()) {
+      return res.status(400).json({ error: 'OTP has expired. Please request a new reset code.' });
+    }
+
+    await pool.query(
+      `UPDATE users SET password = $1, reset_otp = NULL, reset_otp_expires = NULL WHERE id = $2`,
+      [newPassword, userRow.id]
+    );
+
+    res.json({
+      success: true,
+      message: 'Password updated successfully! You can now sign in with your new password.'
+    });
+  } catch (err) {
+    console.error('Error in /api/reset-password:', err.message);
+    res.status(500).json({ error: 'Server error while updating password.' });
   }
 });
 
