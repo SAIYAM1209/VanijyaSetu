@@ -642,12 +642,12 @@ app.get('/api/products', async (req, res) => {
     let { rows } = await pool.query(query, params);
 
     // If no products exist in database for this org, automatically seed them
-    if (rows.length === 0 && orgId) {
-      console.log(`Database has 0 products for org ${orgId}. Automatically inserting database values...`);
-      await autoSeedProductsForOrg(orgId);
-      const recheck = await pool.query(query, params);
-      rows = recheck.rows;
-    }
+    // if (rows.length === 0 && orgId) {
+    //   console.log(`Database has 0 products for org ${orgId}. Automatically inserting database values...`);
+    //   await autoSeedProductsForOrg(orgId);
+    //   const recheck = await pool.query(query, params);
+    //   rows = recheck.rows;
+    // }
 
     const products = rows.map(row => ({
       id: row.product_id,
