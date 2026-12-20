@@ -15,8 +15,12 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check if user is logged in
-    const storedUser = localStorage.getItem('vanijyasetuUser') || localStorage.getItem('invoicifyUser');
+    // Clear legacy persistent session so closing the browser logs out
+    localStorage.removeItem('vanijyasetuUser');
+    localStorage.removeItem('invoicifyUser');
+
+    // Check if user is logged in for this browser tab/session
+    const storedUser = sessionStorage.getItem('vanijyasetuUser') || sessionStorage.getItem('invoicifyUser');
     if (storedUser) {
       setUser(JSON.parse(storedUser));
     }
@@ -25,12 +29,14 @@ export const AuthProvider = ({ children }) => {
 
   const login = (userData) => {
     setUser(userData);
-    localStorage.setItem('vanijyasetuUser', JSON.stringify(userData));
-    localStorage.setItem('invoicifyUser', JSON.stringify(userData));
+    sessionStorage.setItem('vanijyasetuUser', JSON.stringify(userData));
+    sessionStorage.setItem('invoicifyUser', JSON.stringify(userData));
   };
 
   const logout = () => {
     setUser(null);
+    sessionStorage.removeItem('vanijyasetuUser');
+    sessionStorage.removeItem('invoicifyUser');
     localStorage.removeItem('vanijyasetuUser');
     localStorage.removeItem('invoicifyUser');
   };
@@ -38,8 +44,8 @@ export const AuthProvider = ({ children }) => {
   const updateUser = (updatedFields) => {
     setUser(prev => {
       const updated = { ...prev, ...updatedFields };
-      localStorage.setItem('vanijyasetuUser', JSON.stringify(updated));
-      localStorage.setItem('invoicifyUser', JSON.stringify(updated));
+      sessionStorage.setItem('vanijyasetuUser', JSON.stringify(updated));
+      sessionStorage.setItem('invoicifyUser', JSON.stringify(updated));
       return updated;
     });
   };

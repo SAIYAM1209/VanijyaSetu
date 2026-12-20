@@ -114,7 +114,7 @@ export const DataProvider = ({ children }) => {
   // Helper to get active organization ID
   const getActiveOrgId = () => {
     try {
-      const stored = localStorage.getItem('vanijyasetuUser') || localStorage.getItem('invoicifyUser');
+      const stored = sessionStorage.getItem('vanijyasetuUser') || sessionStorage.getItem('invoicifyUser');
       if (stored) {
         const parsed = JSON.parse(stored);
         return parsed.organizationId || null;
@@ -128,7 +128,7 @@ export const DataProvider = ({ children }) => {
   // Helper to get active user
   const getActiveUser = () => {
     try {
-      const stored = localStorage.getItem('vanijyasetuUser') || localStorage.getItem('invoicifyUser');
+      const stored = sessionStorage.getItem('vanijyasetuUser') || sessionStorage.getItem('invoicifyUser');
       if (stored) {
         return JSON.parse(stored);
       }
