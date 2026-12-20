@@ -410,7 +410,7 @@ export const DataProvider = ({ children }) => {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setActivities(parsed);
           return;
         }
@@ -551,7 +551,7 @@ export const DataProvider = ({ children }) => {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setQuotations(parsed);
           return;
         }
@@ -571,7 +571,7 @@ export const DataProvider = ({ children }) => {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           const synced = parsed.map(po => {
             if (po.id === 'PO-FM-101' && (po.supplier === 'Adani Wilmar Distribution Hub' || po.supplier === 'Adani')) {
               return { ...po, supplier: 'Adani Wilmar & Fortune Agro Wholesale', supplierId: 2 };
@@ -729,7 +729,7 @@ export const DataProvider = ({ children }) => {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setReceipts(parsed);
           return;
         }
@@ -780,10 +780,10 @@ export const DataProvider = ({ children }) => {
 
       // Use Promise.all to fetch all data in parallel
       const [customersRes, productsRes, suppliersRes, invoicesRes] = await Promise.all([
-        fetch(`${API_URL}/customers${queryParam}`),
-        fetch(`${API_URL}/products${queryParam}`),
-        fetch(`${API_URL}/suppliers${queryParam}`),
-        fetch(`${API_URL}/invoices${queryParam}`)
+        fetch(`${API_URL}/customers${queryParam}`, { cache: 'no-store' }),
+        fetch(`${API_URL}/products${queryParam}`, { cache: 'no-store' }),
+        fetch(`${API_URL}/suppliers${queryParam}`, { cache: 'no-store' }),
+        fetch(`${API_URL}/invoices${queryParam}`, { cache: 'no-store' })
       ]);
 
       const customersData = await customersRes.json();
@@ -1024,13 +1024,14 @@ export const DataProvider = ({ children }) => {
   const deleteAllInvoices = useCallback(async () => {
     const orgId = getActiveOrgId();
     const query = orgId ? `?organizationId=${orgId}` : '';
-    await apiRequest(`/invoices${query}`, 'DELETE');
-    setInvoices([]);
-    addActivity({
-      action: 'DELETE',
-      module: 'Invoice',
-      details: 'Cleared all invoice records from system'
-    });
+    if (await apiRequest(`/invoices${query}`, 'DELETE')) {
+      setInvoices([]);
+      addActivity({
+        action: 'DELETE',
+        module: 'Invoice',
+        details: 'Cleared all invoice records from system'
+      });
+    }
   }, [addActivity]);
 
   const addCustomer = useCallback(async (customer) => {

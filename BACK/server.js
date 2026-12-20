@@ -5,8 +5,15 @@ const cors = require('cors');
 const app = express();
 const port = process.env.PORT || 3001;
 
+const allowedOrigins = [
+  'http://localhost:3000',
+  ...(process.env.FRONTEND_URL
+    ? process.env.FRONTEND_URL.split(',').map(u => u.trim().replace(/\/+$/, '')).filter(Boolean)
+    : [])
+];
+
 // --- Middleware ---
-app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:3000' }));
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
 // --- Database Connection ---
@@ -401,8 +408,11 @@ app.delete('/api/invoices/:id', async (req, res) => {
   try {
     await client.query('BEGIN');
     await client.query('DELETE FROM invoice_items WHERE invoice_id = $1', [id]);
-    await client.query('DELETE FROM invoices WHERE invoice_id = $1', [id]);
+    const result = await client.query('DELETE FROM invoices WHERE invoice_id = $1', [id]);
     await client.query('COMMIT');
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
     res.json({ success: true, message: 'Invoice deleted' });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -562,7 +572,10 @@ app.put('/api/customers/:id', async (req, res) => {
 app.delete('/api/customers/:id', async (req, res) => {
   const { id } = req.params;
   try {
-    await pool.query('DELETE FROM customers WHERE customer_id = $1', [id]);
+    const result = await pool.query('DELETE FROM customers WHERE customer_id = $1', [id]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
     res.json({ success: true, message: 'Customer deleted' });
   } catch (err) {
     console.error('Error in DELETE /api/customers:', err.message);
@@ -573,57 +586,6 @@ app.delete('/api/customers/:id', async (req, res) => {
 // ==========================================
 // 4. PRODUCTS APIs (Multi-Tenant Scoped)
 // ==========================================
-
-const defaultOrgProducts = {
-  1: [
-    { name: 'Daawat Rozana Basmati Rice (5kg)', sku: 'GROC-RICE-01', description: 'Premium medium-grain aromatic basmati rice for daily cooking', category: 'Grains & Rice', price: 450, costPrice: 380, quantity: 45, reorderLevel: 15, barcode: '8901234001', unit: 'bag' },
-    { name: 'Fortune Sunlite Sunflower Oil (1L)', sku: 'GROC-OIL-01', description: 'Refined sunflower edible cooking oil enriched with vitamins A & D', category: 'Oils & Ghee', price: 145, costPrice: 122, quantity: 120, reorderLevel: 25, barcode: '8901234002', unit: 'bottle' },
-    { name: 'Amul Pasteurised Salted Butter (500g)', sku: 'GROC-BTR-01', description: 'Pure dairy salted table butter made from fresh cream', category: 'Dairy', price: 275, costPrice: 245, quantity: 48, reorderLevel: 10, barcode: '8901234003', unit: 'box' },
-    { name: 'Aashirvaad Shudh Chakki Whole Wheat Atta (10kg)', sku: 'GROC-ATTA-01', description: '100% whole wheat stone-ground chakki flour with natural dietary fiber', category: 'Flour & Grains', price: 420, costPrice: 360, quantity: 35, reorderLevel: 12, barcode: '8901234004', unit: 'bag' },
-    { name: 'Tata Salt Vacuum Evaporated (1kg)', sku: 'GROC-SALT-01', description: 'Iodized cooking salt for daily kitchen use and seasoning', category: 'Spices & Seasoning', price: 28, costPrice: 22, quantity: 85, reorderLevel: 20, barcode: '8901234005', unit: 'pack' },
-    { name: 'Maggi 2-Minute Masala Noodles (Pack of 12)', sku: 'GROC-MAG-01', description: 'Classic Indian instant snack noodles with authentic spice tastemaker', category: 'Snacks & Instant Food', price: 168, costPrice: 140, quantity: 8, reorderLevel: 15, barcode: '8901234006', unit: 'pack' },
-    { name: 'Surf Excel Easy Wash Detergent (1kg)', sku: 'GROC-DET-01', description: 'Super fast stain removing laundry detergent washing powder', category: 'Household & Cleaning', price: 140, costPrice: 115, quantity: 0, reorderLevel: 10, barcode: '8901234007', unit: 'pack' },
-    { name: 'Amul Taaza Homogenised Toned Milk (1L)', sku: 'GROC-MLK-01', description: 'Long life UHT treated toned milk pack with no preservatives', category: 'Dairy', price: 74, costPrice: 62, quantity: 60, reorderLevel: 15, barcode: '8901234008', unit: 'pack' }
-  ],
-  2: [
-    { name: 'Samsung 55" Crystal 4K UHD Smart TV', sku: 'ELEC-TV-01', description: 'Dynamic Crystal Color HDR smart television with built-in voice assistant', category: 'Smart TVs', price: 44990, costPrice: 38500, quantity: 50, reorderLevel: 3, barcode: '8806091001', unit: 'pcs' },
-    { name: 'Apple iPhone 15 (128GB - Blue)', sku: 'ELEC-IPH-01', description: 'Dynamic Island 48MP main camera with A16 Bionic flagship processor', category: 'Smartphones', price: 71999, costPrice: 64200, quantity: 18, reorderLevel: 5, barcode: '1959490002', unit: 'pcs' },
-    { name: 'Sony WH-1000XM5 Wireless Headphones', sku: 'ELEC-SONY-01', description: 'Industry-leading noise canceling wireless Bluetooth headphones', category: 'Audio & Sound', price: 26990, costPrice: 22500, quantity: 75, reorderLevel: 5, barcode: '4548736003', unit: 'pcs' },
-    { name: 'Dell Inspiron 15 Core i5 16GB/512GB SSD', sku: 'ELEC-DELL-01', description: '12th Gen Intel Core i5 laptop with FHD anti-glare display & Windows 11', category: 'Laptops & Computers', price: 54990, costPrice: 48000, quantity: 11, reorderLevel: 3, barcode: '8841160004', unit: 'pcs' },
-    { name: 'Apple iPad Air 64GB WiFi Space Grey', sku: 'ELEC-IPAD-01', description: '10.9-inch Liquid Retina display powered by Apple M1 silicone chip', category: 'Tablets & iPads', price: 44999, costPrice: 39000, quantity: 3, reorderLevel: 5, barcode: '1942520005', unit: 'pcs' },
-    { name: 'Logitech MX Master 3S Wireless Mouse', sku: 'ELEC-LOGI-01', description: 'Quiet clicks 8K DPI any-surface ergonomic performance mouse', category: 'Accessories', price: 8995, costPrice: 7200, quantity: 22, reorderLevel: 6, barcode: '0978550006', unit: 'pcs' },
-    { name: 'Boat Airdopes 141 True Wireless Earbuds', sku: 'ELEC-BOAT-01', description: '42H total playtime ENx noise isolation with fast charging', category: 'Audio & Sound', price: 1299, costPrice: 850, quantity: 0, reorderLevel: 15, barcode: '8907370007', unit: 'pcs' },
-    { name: 'SanDisk Extreme 1TB Portable External SSD', sku: 'ELEC-SAND-01', description: 'Up to 1050MB/s USB 3.2 Gen 2 rugged NVMe high-speed storage', category: 'Storage Devices', price: 9499, costPrice: 7800, quantity: 14, reorderLevel: 4, barcode: '6196590008', unit: 'pcs' }
-  ],
-  3: [
-    { name: 'Dolo 650mg Paracetamol Tablets (Strip of 15)', sku: 'MED-DOLO-01', description: 'Fast analgesic pain & anti-pyretic fever relief paracetamol formulation', category: 'Analgesics & Fever', price: 34, costPrice: 24.5, quantity: 320, reorderLevel: 50, barcode: '8901112001', unit: 'strip' },
-    { name: 'Augmentin 625 Duo Tablets (Strip of 10)', sku: 'MED-AUG-01', description: 'Amoxicillin and Potassium Clavulanate antibacterial prescription medicine', category: 'Antibiotics', price: 205, costPrice: 168, quantity: 140, reorderLevel: 20, barcode: '8901112002', unit: 'strip' },
-    { name: 'Benadryl Cough Syrup Formula (100ml)', sku: 'MED-BENA-01', description: 'Soothing dry cough syrup relief formulation for chest congestion', category: 'Cough & Cold', price: 130, costPrice: 102, quantity: 95, reorderLevel: 15, barcode: '8901112003', unit: 'bottle' },
-    { name: 'Accu-Chek Active Blood Glucose Monitor Kit', sku: 'MED-GLUC-01', description: 'Digital accurate glucometer test kit with 10 sterile lancets and test strips', category: 'Medical Devices', price: 1450, costPrice: 1120, quantity: 28, reorderLevel: 5, barcode: '8901112004', unit: 'kit' },
-    { name: 'Amoxicillin 500mg Antibiotic Capsules (Strip of 10)', sku: 'MED-AMOX-01', description: 'Broad-spectrum antibiotic medication for respiratory and dental infections', category: 'Antibiotics', price: 85, costPrice: 62, quantity: 6, reorderLevel: 20, barcode: '8901112005', unit: 'strip' },
-    { name: 'Omron Digital Automatic Blood Pressure Monitor', sku: 'MED-OMR-01', description: 'Intellisense clinical upper-arm digital hypertension pressure monitor', category: 'Diagnostic Equipment', price: 2150, costPrice: 1750, quantity: 16, reorderLevel: 4, barcode: '8901112006', unit: 'pcs' },
-    { name: 'Volini Pain Relief Fast Spray (100g)', sku: 'MED-VOLI-01', description: 'Instant deep penetrating micro-gel joint and muscular pain relief spray', category: 'Pain Relief', price: 165, costPrice: 128, quantity: 0, reorderLevel: 15, barcode: '8901112007', unit: 'bottle' },
-    { name: 'Dettol Antiseptic Disinfectant Liquid (500ml)', sku: 'MED-DET-01', description: 'Proven antiseptic liquid disinfectant for wound first aid and hygiene', category: 'Antiseptics & First Aid', price: 195, costPrice: 158, quantity: 65, reorderLevel: 12, barcode: '8901112008', unit: 'bottle' }
-  ]
-};
-
-async function autoSeedProductsForOrg(orgId) {
-  const targetOrg = parseInt(orgId, 10) || 1;
-  const items = defaultOrgProducts[targetOrg] || defaultOrgProducts[1];
-  try {
-    for (const item of items) {
-      await pool.query(
-        `INSERT INTO products (name, sku, description, category, unit_price, cost_price, stock_quantity, reorder_level, barcode, tax_rate, unit, organization_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         ON CONFLICT DO NOTHING`,
-        [item.name, item.sku, item.description, item.category, item.price, item.costPrice, item.quantity, item.reorderLevel, item.barcode, 18, item.unit, targetOrg]
-      );
-    }
-    console.log(`Auto-seeded ${items.length} products for org ${targetOrg}`);
-  } catch (err) {
-    console.error('Error during auto-seeding products:', err.message);
-  }
-}
 
 // GET Products
 app.get('/api/products', async (req, res) => {
@@ -639,15 +601,7 @@ app.get('/api/products', async (req, res) => {
     }
     query += ' ORDER BY product_id ASC';
 
-    let { rows } = await pool.query(query, params);
-
-    // If no products exist in database for this org, automatically seed them
-    // if (rows.length === 0 && orgId) {
-    //   console.log(`Database has 0 products for org ${orgId}. Automatically inserting database values...`);
-    //   await autoSeedProductsForOrg(orgId);
-    //   const recheck = await pool.query(query, params);
-    //   rows = recheck.rows;
-    // }
+    const { rows } = await pool.query(query, params);
 
     const products = rows.map(row => ({
       id: row.product_id,
@@ -782,7 +736,10 @@ app.put('/api/products/:id', async (req, res) => {
 app.delete('/api/products/:id', async (req, res) => {
   const { id } = req.params;
   try {
-    await pool.query('DELETE FROM products WHERE product_id = $1', [id]);
+    const result = await pool.query('DELETE FROM products WHERE product_id = $1', [id]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
     res.json({ success: true, message: 'Product deleted' });
   } catch (err) {
     console.error('Error in DELETE /api/products:', err.message);
@@ -867,7 +824,10 @@ app.post('/api/suppliers', async (req, res) => {
 app.delete('/api/suppliers/:id', async (req, res) => {
   const { id } = req.params;
   try {
-    await pool.query('DELETE FROM suppliers WHERE supplier_id = $1', [id]);
+    const result = await pool.query('DELETE FROM suppliers WHERE supplier_id = $1', [id]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Supplier not found' });
+    }
     res.json({ success: true, message: 'Supplier deleted' });
   } catch (err) {
     console.error('Error in DELETE /api/suppliers:', err.message);
